@@ -43,7 +43,15 @@ Browser ← JSON / log stream
 ```
 
 A user can only see pods of instances they are allowed to read, and only the
-Services whose selector matches those pods. The backend
+Services whose selector matches those pods. With RBAC on, they also need `use`
+on the plugin:
+
+```
+p, role:dev, plugins, use, main/plugin-inspector
+p, role:dev, instances, read, main/my-namespace/*
+```
+
+The backend
 reads Kubernetes with its own ServiceAccount, so it only sees the cluster it is
 installed in.
 
@@ -65,6 +73,10 @@ npm install
 make test     # backend and frontend tests
 make dev-up   # k3d cluster + Tilt dev environment
 ```
+
+`make test-e2e` installs OpenEverest and the plugin on the current `kubectl`
+context and checks them with pods in various states. It adds test users and
+turns on RBAC, so only run it on a throwaway cluster.
 
 ## License
 
