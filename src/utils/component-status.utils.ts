@@ -59,6 +59,9 @@ export const containerHasLogs = (container: Container) =>
 export const hasLogs = (component: InstanceComponent) =>
   component.containers.some(containerHasLogs);
 
+export const isCompletedPod = ({ status }: InstanceComponent) =>
+  status === ComponentStatus.Succeeded || status === ComponentStatus.Failed;
+
 // Kubernetes marks an init container ready once it has succeeded.
 export const isCompletedInit = ({ init, status, ready }: Container) =>
   !!init && status === ContainerStatus.Terminated && ready;

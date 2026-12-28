@@ -1,4 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { UIEvent } from 'react';
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
@@ -6,6 +8,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
   Box,
+  Button,
   FormControl,
   FormControlLabel,
   IconButton,
@@ -21,21 +24,25 @@ import {
   Typography,
 } from '@mui/material';
 import { InstanceTarget } from 'api/inspector-api';
+import { StatusIndicator } from 'components/status-indicator/status-indicator';
 import { SUNKEN_SURFACE_SX } from 'components/surface.constants';
 import { useComponentLogsStream } from 'hooks/useComponentLogsStream';
 import { InstanceComponent, LogsSelection } from 'types/components.types';
-import { containerHasLogs, defaultLogContainer, hasLogs } from 'utils/component-status.utils';
+import {
+  containerHasLogs,
+  defaultLogContainer,
+  hasLogs,
+  isCompletedInit,
+  isCompletedPod,
+} from 'utils/component-status.utils';
 import {
   COPY_FEEDBACK_MS,
   LOGS_MAX_HEIGHT,
   LOGS_MIN_HEIGHT,
+  STREAM_BASE_STATUS,
 } from './logs-panel.constants';
 import { Messages } from './logs-panel.messages';
-import {
-  downloadText,
-  filterLogLines,
-  mustShowPrevious,
-} from './logs-panel.utils';
+import { downloadText, filterLogLines, isScrolledToEnd } from './logs-panel.utils';
 
 interface LogsPanelProps {
   target: InstanceTarget;
@@ -47,6 +54,12 @@ interface LogsPanelProps {
   onClose: () => void;
 }
 
+// What was on screen when the user scrolled up, and the view it belongs to.
+interface FrozenView {
+  view: string;
+  text: string;
+}
+
 export const LogsPanel = ({
   target,
   components,
@@ -56,64 +69,101 @@ export const LogsPanel = ({
   onFilterChange,
   onClose,
 }: LogsPanelProps) => {
-  const [previousToggle, setPreviousToggle] = useState(false);
+  const [previous, setPrevious] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [frozen, setFrozen] = useState<FrozenView | null>(null);
   const logsRef = useRef<HTMLDivElement>(null);
 
   const pods = useMemo(() => components.filter(hasLogs), [components]);
   const pod = components.find((c) => c.name === selection.pod);
-  const containers = useMemo(() => pod?.containers.filter(containerHasLogs) ?? [], [pod]);
-  const container =
-    containers.find((c) => c.name === selection.container) ?? defaultLogContainer(containers);
-  const forcedPrevious = container ? mustShowPrevious(container) : false;
-  const previous = forcedPrevious || previousToggle;
+  // A pod that is being replaced is gone or has no logs for a moment. Keep the
+  // container, so the logs stay on screen and following resumes with the new pod.
+  const lastContainer = useRef<string>();
+  const containerName =
+    selection.container ??
+    (pod && defaultLogContainer(pod.containers)?.name) ??
+    lastContainer.current;
+  lastContainer.current = containerName;
+  const container = pod?.containers.find((c) => c.name === containerName);
+  const containers =
+    pod?.containers.filter((c) => containerHasLogs(c) || c.name === containerName) ?? [];
 
-  const { logs, isConnecting, error, getFullLogs } = useComponentLogsStream(
-    target,
-    selection.pod,
-    { container: container?.name, previous, enabled: !!pod && !!container }
-  );
+  const { logs, state, error, getFullLogs } = useComponentLogsStream(target, selection.pod, {
+    container: containerName,
+    previous,
+    enabled: !!containerName,
+    finished: !!pod && !!container && (isCompletedPod(pod) || isCompletedInit(container)),
+  });
   // Refiltering up to 10k lines per keystroke shouldn't block typing.
   const deferredFilter = useDeferredValue(filter);
   const filtered = useMemo(() => filterLogLines(logs, deferredFilter), [logs, deferredFilter]);
   const isFiltering = deferredFilter.trim() !== '';
 
-  useEffect(() => {
+  // New lines would move the text away from someone reading further up, so the
+  // view stays as it was until they return to the end or look at something else.
+  const view = `${containerName}/${previous}/${deferredFilter}`;
+  const isFrozen = frozen?.view === view;
+  const text = isFrozen ? frozen.text : filtered.text;
+
+  const scrollToEnd = () => {
     if (logsRef.current) {
       logsRef.current.scrollTop = logsRef.current.scrollHeight;
     }
-  }, [filtered.text]);
+  };
+
+  useLayoutEffect(() => {
+    if (!isFrozen) {
+      scrollToEnd();
+    }
+  }, [text, isFrozen]);
+
+  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
+    if (isScrolledToEnd(e.currentTarget)) {
+      setFrozen(null);
+    } else if (!isFrozen) {
+      setFrozen({ view, text });
+    }
+  };
 
   // Copy/download export what the user sees: the filter applies to the full logs too.
-  const getExportedLogs = async () => filterLogLines(await getFullLogs(), filter).text;
-
-  const handleCopy = async () => {
-    await navigator.clipboard?.writeText(await getExportedLogs());
-    setCopied(true);
-    setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+  const exportLogs = async (action: (text: string) => Promise<void> | void) => {
+    setExportError(null);
+    try {
+      await action(filterLogLines(await getFullLogs(), filter).text);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    }
   };
 
-  const handleDownload = async () => {
-    downloadText(
-      await getExportedLogs(),
-      Messages.fileName(target.instanceName, selection.pod, container?.name ?? '')
+  const handleCopy = () =>
+    exportLogs(async (exported) => {
+      // Browsers only offer the clipboard on HTTPS and localhost.
+      if (!navigator.clipboard) {
+        throw new Error(Messages.noClipboard);
+      }
+      await navigator.clipboard.writeText(exported);
+      setCopied(true);
+      setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+    });
+
+  const handleDownload = () =>
+    exportLogs((exported) =>
+      downloadText(
+        exported,
+        Messages.fileName(target.instanceName, selection.pod, containerName ?? '')
+      )
     );
-  };
 
   const renderBody = () => {
-    if (!pod) {
-      return <Alert severity="info">{Messages.noPod}</Alert>;
-    }
-    if (error) {
-      return <Alert severity="error">{Messages.loadFailed(error.message)}</Alert>;
-    }
-    if (isConnecting) {
-      return <Typography sx={{ color: 'text.secondary' }}>{Messages.connecting}</Typography>;
-    }
     if (!logs) {
-      return <Typography sx={{ color: 'text.secondary' }}>{Messages.noLogs}</Typography>;
+      return (
+        <Typography sx={{ color: 'text.secondary' }}>
+          {state === 'connecting' ? Messages.connecting : Messages.noLogs}
+        </Typography>
+      );
     }
-    if (isFiltering && filtered.matched === 0) {
+    if (isFiltering && !text) {
       return (
         <Typography sx={{ color: 'text.secondary' }}>
           {Messages.noMatches(deferredFilter.trim())}
@@ -131,7 +181,7 @@ export const LogsPanel = ({
           m: 0,
         }}
       >
-        {filtered.text}
+        {text}
       </Typography>
     );
   };
@@ -145,7 +195,7 @@ export const LogsPanel = ({
           <Select
             labelId="inspector-pod-select-label"
             label={Messages.pod}
-            value={pod ? selection.pod : ''}
+            value={pods.some((c) => c.name === selection.pod) ? selection.pod : ''}
             onChange={(e) => onSelectionChange({ pod: e.target.value })}
           >
             {pods.map((c) => (
@@ -179,13 +229,16 @@ export const LogsPanel = ({
             control={
               <Switch
                 checked={previous}
-                disabled={forcedPrevious || !container || container.restarts === 0}
-                onChange={(_, checked) => setPreviousToggle(checked)}
+                disabled={!previous && !container?.restarts}
+                onChange={(_, checked) => setPrevious(checked)}
               />
             }
             label={Messages.previous}
           />
         </Tooltip>
+        {state !== 'idle' && !previous && (
+          <StatusIndicator status={STREAM_BASE_STATUS[state]} label={Messages.state[state]} />
+        )}
         <Box sx={{ display: 'flex', gap: 1, ml: 'auto' }}>
           {logs && (
             <>
@@ -243,17 +296,47 @@ export const LogsPanel = ({
           </Typography>
         )}
       </Stack>
-      <Box
-        ref={logsRef}
-        sx={{
-          ...SUNKEN_SURFACE_SX,
-          minHeight: LOGS_MIN_HEIGHT,
-          maxHeight: LOGS_MAX_HEIGHT,
-          overflow: 'auto',
-          p: 1.5,
-        }}
-      >
-        {renderBody()}
+      {!pod && (
+        <Alert severity="info" sx={{ mb: 1 }}>
+          {Messages.noPod}
+        </Alert>
+      )}
+      {pod && error && (
+        <Alert severity="error" sx={{ mb: 1 }}>
+          {Messages.loadFailed(error.message)}
+        </Alert>
+      )}
+      {exportError && (
+        <Alert severity="error" sx={{ mb: 1 }} onClose={() => setExportError(null)}>
+          {Messages.exportFailed(exportError)}
+        </Alert>
+      )}
+      <Box sx={{ position: 'relative' }}>
+        <Box
+          ref={logsRef}
+          onScroll={handleScroll}
+          data-testid="logs-output"
+          sx={{
+            ...SUNKEN_SURFACE_SX,
+            minHeight: LOGS_MIN_HEIGHT,
+            maxHeight: LOGS_MAX_HEIGHT,
+            overflow: 'auto',
+            p: 1.5,
+          }}
+        >
+          {renderBody()}
+        </Box>
+        {isFrozen && (
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<ArrowDownwardIcon />}
+            onClick={() => setFrozen(null)}
+            sx={{ position: 'absolute', bottom: 12, right: 24 }}
+          >
+            {Messages.jumpToLatest}
+          </Button>
+        )}
       </Box>
     </Paper>
   );

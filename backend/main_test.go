@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -254,6 +255,7 @@ func TestLogs(t *testing.T) {
 		{"unknown container", nil, "mydb-0", map[string]string{"container": "nope"}, http.StatusBadRequest},
 		{"tailLines too large", nil, "mydb-0", map[string]string{"tailLines": "10001"}, http.StatusBadRequest},
 		{"invalid follow", nil, "mydb-0", map[string]string{"follow": "maybe"}, http.StatusBadRequest},
+		{"invalid sinceTime", nil, "mydb-0", map[string]string{"sinceTime": "yesterday"}, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,6 +269,17 @@ func TestLogs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildPodLogOptionsResume(t *testing.T) {
+	q := url.Values{"timestamps": {"true"}, "sinceTime": {"2026-01-02T03:04:05.123456789Z"}}
+
+	opts, err := buildPodLogOptions(q, testPod("mydb-0", "mydb"))
+
+	require.NoError(t, err)
+	assert.True(t, opts.Timestamps)
+	require.NotNil(t, opts.SinceTime)
+	assert.Equal(t, "2026-01-02T03:04:05Z", opts.SinceTime.UTC().Format(time.RFC3339))
 }
 
 func TestBuildPodLogOptionsDefaults(t *testing.T) {

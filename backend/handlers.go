@@ -111,7 +111,7 @@ func (s *server) handleServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, services)
 }
 
-// GET /api/components/{pod}/logs?k8sCluster=&namespace=&instance=&container=&follow=&previous=&tailLines=
+// GET /api/components/{pod}/logs?k8sCluster=&namespace=&instance=&container=&follow=&previous=&tailLines=&timestamps=&sinceTime=
 func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	ref, pod, err := s.authorizePod(r)
 	if err != nil {

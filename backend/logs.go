@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const (
@@ -42,6 +44,18 @@ func buildPodLogOptions(q url.Values, pod *corev1.Pod) (*corev1.PodLogOptions, e
 	}
 	if opts.Previous, err = parseBool(q, "previous"); err != nil {
 		return nil, err
+	}
+	if opts.Timestamps, err = parseBool(q, "timestamps"); err != nil {
+		return nil, err
+	}
+	if raw := q.Get("sinceTime"); raw != "" {
+		t, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return nil, badRequest("sinceTime must be an RFC 3339 time")
+		}
+		// Kubernetes only keeps whole seconds, so earlier lines of that second come back too.
+		since := metav1.NewTime(t)
+		opts.SinceTime = &since
 	}
 
 	if raw := q.Get("tailLines"); raw != "" {
