@@ -15,7 +15,20 @@ export interface ComponentLogsOptions {
   follow: boolean;
   previous: boolean;
   tailLines: number;
+  /** Prefix every line with its time. */
+  timestamps?: boolean;
+  /** Only lines from this time on, to the second. */
+  sinceTime?: string;
   signal?: AbortSignal;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
 }
 
 const instanceParams = ({ namespace, instanceName }: InstanceTarget) =>
@@ -31,7 +44,7 @@ const errorFromResponse = async (response: Response) => {
     body && typeof body.error === 'string'
       ? body.error
       : `HTTP ${response.status}`;
-  return new Error(message);
+  return new ApiError(message, response.status);
 };
 
 export const getInstanceComponents = async (
@@ -77,7 +90,7 @@ export const getComponentLogs = async (
   pluginFetch: PluginFetch,
   target: InstanceTarget,
   pod: string,
-  { container, follow, previous, tailLines, signal }: ComponentLogsOptions
+  { container, follow, previous, tailLines, timestamps, sinceTime, signal }: ComponentLogsOptions
 ): Promise<Response> => {
   const params = instanceParams(target);
   if (container) {
@@ -86,6 +99,12 @@ export const getComponentLogs = async (
   params.set('follow', String(follow));
   params.set('previous', String(previous));
   params.set('tailLines', String(tailLines));
+  if (timestamps) {
+    params.set('timestamps', 'true');
+  }
+  if (sinceTime) {
+    params.set('sinceTime', sinceTime);
+  }
 
   const response = await pluginFetch(
     `/api/components/${encodeURIComponent(pod)}/logs?${params}`,
