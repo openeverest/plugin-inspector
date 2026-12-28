@@ -16,6 +16,8 @@ instance's `status.components`, falling back to the `app.kubernetes.io/instance`
 
 ## Install with Helm
 
+Requires OpenEverest 2.0.0-alpha.2 or later.
+
 ```bash
 helm upgrade plugin-inspector oci://ghcr.io/openeverest/charts/plugin-inspector \
   -n everest-system --install
@@ -31,7 +33,7 @@ helm uninstall plugin-inspector -n everest-system
 
 ```text
 Browser → GET /v1/clusters/{cluster}/plugins/{name}/api/components?...
-         ↓ (host validates session, forwards the user's JWT)
+         ↓ (host validates session, sends a delegated token for the user)
 Backend → GET instance from the OpenEverest API as the user (enforces RBAC)
          ↓
 Backend → list/get pods, logs, events, Services and EndpointSlices with its own ServiceAccount
