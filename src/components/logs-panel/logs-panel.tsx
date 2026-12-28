@@ -24,7 +24,7 @@ import { InstanceTarget } from 'api/inspector-api';
 import { SUNKEN_SURFACE_SX } from 'components/surface.constants';
 import { useComponentLogsStream } from 'hooks/useComponentLogsStream';
 import { InstanceComponent, LogsSelection } from 'types/components.types';
-import { hasLogs } from 'utils/component-status.utils';
+import { containerHasLogs, defaultLogContainer, hasLogs } from 'utils/component-status.utils';
 import {
   COPY_FEEDBACK_MS,
   LOGS_MAX_HEIGHT,
@@ -34,7 +34,6 @@ import { Messages } from './logs-panel.messages';
 import {
   downloadText,
   filterLogLines,
-  hasAnyLogs,
   mustShowPrevious,
 } from './logs-panel.utils';
 
@@ -63,9 +62,9 @@ export const LogsPanel = ({
 
   const pods = useMemo(() => components.filter(hasLogs), [components]);
   const pod = components.find((c) => c.name === selection.pod);
-  const containers = useMemo(() => pod?.containers.filter(hasAnyLogs) ?? [], [pod]);
+  const containers = useMemo(() => pod?.containers.filter(containerHasLogs) ?? [], [pod]);
   const container =
-    containers.find((c) => c.name === selection.container) ?? containers[0];
+    containers.find((c) => c.name === selection.container) ?? defaultLogContainer(containers);
   const forcedPrevious = container ? mustShowPrevious(container) : false;
   const previous = forcedPrevious || previousToggle;
 

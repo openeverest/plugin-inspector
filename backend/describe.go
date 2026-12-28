@@ -77,7 +77,7 @@ func describePod(ctx context.Context, kube kubernetes.Interface, pod *corev1.Pod
 	d := &podDescription{
 		Name:           pod.Name,
 		Namespace:      pod.Namespace,
-		Phase:          string(pod.Status.Phase),
+		Phase:          podStatus(*pod),
 		Reason:         podReason(*pod),
 		Message:        pod.Status.Message,
 		NodeName:       pod.Spec.NodeName,

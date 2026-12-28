@@ -4,6 +4,8 @@ export enum ComponentStatus {
   Succeeded = 'Succeeded',
   Failed = 'Failed',
   Unknown = 'Unknown',
+  /** Being deleted, whatever phase the pod is in. */
+  Terminating = 'Terminating',
 }
 
 export enum ContainerStatus {
@@ -12,14 +14,24 @@ export enum ContainerStatus {
   Terminated = 'Terminated',
 }
 
+export interface Termination {
+  reason?: string;
+  exitCode: number;
+  finished?: string;
+}
+
 export interface Container {
   name: string;
+  /** Runs to completion before the others start. Not set for sidecars. */
+  init?: boolean;
   started?: string;
   ready: boolean;
   restarts: number;
   status: ContainerStatus;
   /** Waiting/termination reason, e.g. CrashLoopBackOff or OOMKilled. */
   reason?: string;
+  /** How the previous run ended, once the container restarted. */
+  lastTermination?: Termination;
 }
 
 /** A pod backing the instance, as returned by the plugin backend. */
@@ -35,6 +47,8 @@ export interface InstanceComponent {
   restarts: number;
   /** Ready containers over total, e.g. "2/3". */
   ready: string;
+  /** The pod's own Ready condition; false when its node is lost. */
+  podReady: boolean;
   containers: Container[];
 }
 
