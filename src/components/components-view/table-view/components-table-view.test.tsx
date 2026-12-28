@@ -13,6 +13,7 @@ const pod = (
   status,
   restarts: 0,
   ready: '1/1',
+  podReady: true,
   containers: [],
 });
 

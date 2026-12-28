@@ -6,6 +6,8 @@ export const Messages = {
   describe: 'Describe pod',
   noComponents: 'No matching pods',
   readyCount: (ready: string) => `${ready} Ready`,
+  containerName: ({ name, init }: { name: string; init?: boolean }) =>
+    init ? `${name} (init)` : name,
   containerReady: (ready: boolean) => (ready ? 'Ready' : 'Not ready'),
   ageAndRestarts: (age: string, restarts: number) =>
     `${age ? `${age} | ` : ''}${restarts} restarts`,

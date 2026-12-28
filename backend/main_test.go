@@ -174,6 +174,50 @@ func TestComponentsFallsBackToInstanceLabel(t *testing.T) {
 	assert.Equal(t, "engine", got[0].Component, "falls back to the operator's component label")
 }
 
+func TestComponentsIncludesInstancePodsOutsideTheComponents(t *testing.T) {
+	backup := testPod("mydb-backup", "mydb")
+	backup.Labels = map[string]string{everestInstanceLabel: "mydb"}
+
+	for name, components := range map[string][]instanceComponent{
+		"components reported":    {engineComponent},
+		"no components reported": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := newTestMux(t, components, everestPod("mydb-0", "mydb", "engine"), backup)
+
+			got := decodeComponents(t, doRequest(mux, "/api/components", instanceQuery(nil), validToken))
+			require.Len(t, got, 2)
+			assert.Equal(t, "mydb-backup", got[0].Name)
+			assert.Empty(t, got[0].Component)
+			assert.Equal(t, "mydb-0", got[1].Name)
+
+			rec := doRequest(mux, "/api/components/mydb-backup/logs", instanceQuery(nil), validToken)
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+func TestFallbackLeavesOutPodsOfOthers(t *testing.T) {
+	chart := testPod("chart-0", "mydb")
+	chart.Labels[helmChartLabel] = "postgresql-1.0.0"
+	helm := testPod("helm-0", "mydb")
+	helm.Labels[managedByLabel] = "Helm"
+	other := everestPod("other-0", "other", "engine")
+	other.Labels[instanceLabel] = "mydb"
+	mux := newTestMux(t, nil, testPod("mydb-0", "mydb"), chart, helm, other)
+
+	got := decodeComponents(t, doRequest(mux, "/api/components", instanceQuery(nil), validToken))
+	require.Len(t, got, 1)
+	assert.Equal(t, "mydb-0", got[0].Name)
+
+	for _, pod := range []string{"chart-0", "helm-0", "other-0"} {
+		for _, path := range []string{"logs", "describe"} {
+			rec := doRequest(mux, "/api/components/"+pod+"/"+path, instanceQuery(nil), validToken)
+			assert.Equal(t, http.StatusNotFound, rec.Code, "%s of %s", path, pod)
+		}
+	}
+}
+
 func TestComponentsNamesPodsAfterTheMatchingComponent(t *testing.T) {
 	// The selector, not the pod's labels, decides which component a pod is in.
 	cfg := instanceComponent{Name: "configServer", Selector: "role=cfg"}

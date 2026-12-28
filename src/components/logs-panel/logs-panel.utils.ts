@@ -1,9 +1,4 @@
 import { Container, ContainerStatus } from 'types/components.types';
-import { containerHasLogs } from 'utils/component-status.utils';
-
-// A container that restarted still has logs from its previous run even while waiting.
-export const hasAnyLogs = (container: Container) =>
-  containerHasLogs(container) || container.restarts > 0;
 
 // A waiting container has no current logs, so only the previous run can be shown.
 export const mustShowPrevious = (container: Container) =>

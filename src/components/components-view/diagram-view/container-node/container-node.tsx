@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import { ComponentAge } from 'components/component-age/component-age';
 import { useInspectorContext } from 'components/inspector-context/inspector.context';
+import { LastTermination } from 'components/last-termination/last-termination';
 import { StatusIndicator } from 'components/status-indicator/status-indicator';
 import {
   containerBaseStatus,
@@ -46,7 +47,7 @@ export const ContainerNode = ({ data }: NodeProps<ContainerNodeType>) => {
       </Stack>
       <Stack direction="row" sx={{ alignItems: 'center', mt: 2 }}>
         <Typography variant="body1" sx={ELLIPSIS_SX}>
-          {name}
+          {Messages.containerName(container)}
         </Typography>
         {containerHasLogs(container) && (
           <Tooltip title={Messages.viewLogs}>
@@ -65,6 +66,7 @@ export const ContainerNode = ({ data }: NodeProps<ContainerNodeType>) => {
         date={started}
         render={(age) => Messages.ageAndRestarts(age, restarts)}
       />
+      <LastTermination termination={container.lastTermination} />
     </DiagramNode>
   );
 };

@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import { ComponentAge } from 'components/component-age/component-age';
 import { useInspectorContext } from 'components/inspector-context/inspector.context';
+import { LastTermination } from 'components/last-termination/last-termination';
 import { StatusIndicator } from 'components/status-indicator/status-indicator';
 import { InstanceComponent } from 'types/components.types';
 import {
@@ -42,11 +43,14 @@ export const ContainersTable = ({ component }: ContainersTableProps) => {
                 {Messages.containerReady(container.ready)}
               </Typography>
             </TableCell>
-            <TableCell>{container.name}</TableCell>
+            <TableCell>{Messages.containerName(container)}</TableCell>
             <TableCell>
               <ComponentAge date={container.started} />
             </TableCell>
-            <TableCell>{container.restarts}</TableCell>
+            <TableCell>
+              {container.restarts}
+              <LastTermination termination={container.lastTermination} />
+            </TableCell>
             <TableCell align="right">
               {containerHasLogs(container) && (
                 <Tooltip title={Messages.viewLogs}>
