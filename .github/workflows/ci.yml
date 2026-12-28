@@ -106,6 +106,8 @@ jobs:
 
       - name: Create the cluster
         run: |
+          # Without it, pods can't reach a Service backed by a pod on their own node.
+          sudo modprobe br_netfilter
           make k3d-cluster-up
           k3d image import "$IMAGE" -c plugin-inspector-test
 
