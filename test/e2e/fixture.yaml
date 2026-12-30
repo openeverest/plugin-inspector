@@ -1,6 +1,6 @@
 # Two instances of a provider that doesn't exist, with hand-made pods in the
 # states a database pod can get into.
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Provider
 metadata:
   name: inspector-e2e
@@ -16,7 +16,7 @@ spec:
       components:
         engine: {}
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: mydb
@@ -26,7 +26,7 @@ spec:
   components:
     engine: {version: "1.0", replicas: 1}
 ---
-apiVersion: core.openeverest.io/v1alpha1
+apiVersion: core.openeverest.io/v1
 kind: Instance
 metadata:
   name: other
