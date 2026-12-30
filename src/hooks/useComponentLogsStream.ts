@@ -1,84 +1,170 @@
-import { useCallback, useEffect, useState } from 'react';
-import { getComponentLogs, InstanceTarget } from 'api/inspector-api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, getComponentLogs, InstanceTarget } from 'api/inspector-api';
 import { usePluginApi } from 'components/plugin-api-context/plugin-api.context';
+import { LogBuffer } from 'utils/log-buffer';
 
 export const MAX_LOG_LINES = 10000;
+const MAX_LOG_CHARS = 5_000_000;
+// Rendering thousands of lines for every chunk would freeze the tab on a busy log.
+const FLUSH_INTERVAL_MS = 250;
+
+const RETRY_MIN_MS = 2000;
+const RETRY_MAX_MS = 30000;
+// Retrying doesn't help until the user signs in again or gets access.
+const PERMANENT_STATUSES = [400, 401, 403];
+
+export type LogStreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'ended';
 
 interface ComponentLogsStreamOptions {
   container?: string;
   previous: boolean;
   enabled: boolean;
+  /** The container won't run again, so there is nothing to reconnect for. */
+  finished?: boolean;
 }
 
-export const appendCapped = (prev: string, chunk: string, maxLines: number) => {
-  const next = prev + chunk;
-  const lines = next.split('\n');
-  return lines.length > maxLines ? lines.slice(-maxLines).join('\n') : next;
-};
+const toError = (err: unknown) => (err instanceof Error ? err : new Error(String(err)));
 
+const isPermanent = (err: unknown) =>
+  err instanceof ApiError && PERMANENT_STATUSES.includes(err.status);
+
+const wait = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+/**
+ * Follows the logs of a container. The stream ends whenever the container restarts
+ * or the connection drops, so it reconnects and carries on after the last line.
+ */
 export const useComponentLogsStream = (
   target: InstanceTarget,
   pod: string,
-  { container, previous, enabled }: ComponentLogsStreamOptions
+  { container, previous, enabled, finished = false }: ComponentLogsStreamOptions
 ) => {
   const api = usePluginApi();
   const [logs, setLogs] = useState('');
-  const [isConnecting, setIsConnecting] = useState(false);
+  const [state, setState] = useState<LogStreamState>('idle');
   const [error, setError] = useState<Error | null>(null);
   const { namespace, instanceName } = target;
+
+  const finishedRef = useRef(finished);
+  useEffect(() => {
+    finishedRef.current = finished;
+  }, [finished]);
 
   useEffect(() => {
     setLogs('');
     setError(null);
     if (!enabled || !pod) {
-      setIsConnecting(false);
+      setState('idle');
       return;
     }
 
-    const abortController = new AbortController();
-    setIsConnecting(true);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const buffer = new LogBuffer(MAX_LOG_LINES, MAX_LOG_CHARS);
+    // Logs of a previous (terminated) container are complete; nothing to follow.
+    const follow = !previous;
 
-    const stream = async () => {
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+      setLogs(buffer.text);
+    };
+
+    // Reads one connection to its end and returns whether it brought new lines.
+    const readStream = async () => {
+      let gotLines = false;
+      buffer.startStream();
+      const response = await getComponentLogs(api.fetch, { namespace, instanceName }, pod, {
+        container,
+        follow,
+        previous,
+        tailLines: MAX_LOG_LINES,
+        timestamps: true,
+        sinceTime: buffer.resumeFrom,
+        signal,
+      });
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('No response body');
+      }
+      if (signal.aborted) {
+        return false;
+      }
+      setError(null);
+      setState('live');
+      const decoder = new TextDecoder();
       try {
-        const response = await getComponentLogs(
-          api.fetch,
-          { namespace, instanceName },
-          pod,
-          {
-            container,
-            // Logs of a previous (terminated) container are complete; nothing to follow.
-            follow: !previous,
-            previous,
-            tailLines: MAX_LOG_LINES,
-            signal: abortController.signal,
-          }
-        );
-        setIsConnecting(false);
-
-        const reader = response.body?.getReader();
-        if (!reader) {
-          throw new Error('No response body');
-        }
-        const decoder = new TextDecoder();
         for (;;) {
           const { value, done } = await reader.read();
-          if (done || abortController.signal.aborted) {
+          if (done || signal.aborted) {
             break;
           }
-          const chunk = decoder.decode(value, { stream: true });
-          setLogs((prev) => appendCapped(prev, chunk, MAX_LOG_LINES));
+          if (buffer.push(decoder.decode(value, { stream: true }))) {
+            gotLines = true;
+            flushTimer ??= setTimeout(flush, FLUSH_INTERVAL_MS);
+          }
         }
-      } catch (err) {
-        if (abortController.signal.aborted) {
+      } finally {
+        if (!signal.aborted) {
+          gotLines = buffer.endStream() || gotLines;
+          flush();
+        }
+      }
+      return gotLines;
+    };
+
+    const run = async () => {
+      setState('connecting');
+      let delay = RETRY_MIN_MS;
+      while (!signal.aborted) {
+        const connectedAt = Date.now();
+        let gotLines = false;
+        try {
+          gotLines = await readStream();
+        } catch (err) {
+          if (signal.aborted) {
+            return;
+          }
+          setError(toError(err));
+          if (isPermanent(err)) {
+            break;
+          }
+        }
+        if (signal.aborted) {
           return;
         }
-        setError(err instanceof Error ? err : new Error(String(err)));
-        setIsConnecting(false);
+        if (!follow || finishedRef.current) {
+          break;
+        }
+        // A connection that worked for a while was fine, so start over with short waits.
+        if (gotLines || Date.now() - connectedAt > RETRY_MAX_MS) {
+          delay = RETRY_MIN_MS;
+        }
+        setState('reconnecting');
+        await wait(delay, signal);
+        delay = Math.min(delay * 2, RETRY_MAX_MS);
+        if (finishedRef.current) {
+          break;
+        }
+      }
+      if (!signal.aborted) {
+        setState('ended');
       }
     };
 
-    stream();
-    return () => abortController.abort();
+    run();
+    return () => {
+      controller.abort();
+      clearTimeout(flushTimer);
+    };
   }, [api, namespace, instanceName, pod, container, previous, enabled]);
 
   const getFullLogs = useCallback(async () => {
@@ -91,5 +177,5 @@ export const useComponentLogsStream = (
     return response.text();
   }, [api, namespace, instanceName, pod, container, previous]);
 
-  return { logs, isConnecting, error, getFullLogs };
+  return { logs, state, error, getFullLogs };
 };

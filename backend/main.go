@@ -16,6 +16,13 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
+// One client serves every open Inspector tab and each tab polls, so client-go's
+// default of 5 requests a second is used up by a handful of users.
+const (
+	clientQPS   = 50
+	clientBurst = 100
+)
+
 // dist/main.js is copied from the frontend build during the Docker build.
 //
 //go:embed dist/main.js
@@ -94,6 +101,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("kubernetes config: %v", err)
 	}
+	cfg.QPS, cfg.Burst = clientQPS, clientBurst
 	kube, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		log.Fatalf("kubernetes client: %v", err)

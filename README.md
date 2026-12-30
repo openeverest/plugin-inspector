@@ -10,9 +10,10 @@ A generic plugin for [OpenEverest](https://github.com/openeverest/openeverest) t
 - Stream or tail container logs
 - Describe a pod: containers, conditions and events, similar to `kubectl describe`
 
-Works with any provider: pods are found through the selectors reported in the
-instance's `status.components`, falling back to the `app.kubernetes.io/instance` label
-(then grouped by `app.kubernetes.io/component`).
+Works with any provider that labels its pods with `core.openeverest.io/instance`, as the
+provider runtime does. Pods are grouped by the components in the instance's
+`status.components`. Until the instance reports any, pods labelled
+`app.kubernetes.io/instance` are shown too, except those of Helm releases.
 
 ## Install with Helm
 
@@ -46,7 +47,15 @@ Browser ← JSON / log stream
 The backend calls the OpenEverest API with the delegated user token core's plugin proxy sends in the `OpenEverest-Delegated-Token` header. Core narrows that token to what the Plugin declares in `spec.access.delegated.permissions`, `read instances`, within what the user may do.
 
 A user can only see pods of instances they are allowed to read, and only the
-Services whose selector matches those pods. The backend
+Services whose selector matches those pods. With RBAC on, they also need `use`
+on the plugin:
+
+```
+p, role:dev, plugins, use, main/plugin-inspector
+p, role:dev, instances, read, main/my-namespace/*
+```
+
+The backend
 reads Kubernetes with its own ServiceAccount, so it only sees the cluster it is
 installed in.
 
@@ -75,6 +84,10 @@ make dev-up   # k3d cluster + Tilt dev environment
 ```
 
 `dev/Tiltfile` installs OpenEverest into `OPENEVEREST_NAMESPACE` and the plugin into `PLUGIN_NAMESPACE` (both `openeverest-system` by default); `OPENEVEREST_URL` overrides the API server URL the backend calls.
+
+`make test-e2e` installs OpenEverest and the plugin on the current `kubectl`
+context and checks them with pods in various states. It adds test users and
+turns on RBAC, so only run it on a throwaway cluster.
 
 ## License
 

@@ -12,6 +12,7 @@ const pod = (
   status: ComponentStatus.Running,
   restarts: 0,
   ready: '1/1',
+  podReady: true,
   containers: [],
   ...overrides,
 });
@@ -41,7 +42,7 @@ describe('summarizeGroup', () => {
       name: 'engine',
       pods: [
         pod('a', 'engine'),
-        pod('b', 'engine', { ready: '0/1' }),
+        pod('b', 'engine', { ready: '0/1', podReady: false }),
         pod('c', 'engine', { status: ComponentStatus.Failed }),
       ],
     });
