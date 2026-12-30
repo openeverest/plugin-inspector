@@ -1,4 +1,4 @@
-apiVersion: extensions.openeverest.io/v1alpha1
+apiVersion: extensions.openeverest.io/v1
 kind: Plugin
 metadata:
   # Cluster-scoped singleton keyed by the plugin id; must not follow the release name.
@@ -21,6 +21,9 @@ spec:
       {{- toYaml .Values.plugin.extensionPoints | nindent 6 }}
   access:
     delegated:
+      # Core narrows the delegated user token it forwards to the backend to
+      # these permissions, within what the user may do. The backend reads
+      # the Instance as the user, which is also its authorization check.
       permissions:
         - verb: read
           resource: instances

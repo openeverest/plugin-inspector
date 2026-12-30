@@ -120,5 +120,5 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -A
-          kubectl -n everest-system logs deploy/plugin-inspector --tail=100
+          kubectl -n openeverest-system logs deploy/plugin-inspector --tail=100
           kubectl -n inspector-e2e get events

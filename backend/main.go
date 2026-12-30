@@ -93,6 +93,10 @@ func listenPort() string {
 }
 
 func main() {
+	core, err := locateCore(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	cfg, err := kubeConfig()
 	if err != nil {
 		log.Fatalf("kubernetes config: %v", err)
@@ -103,7 +107,7 @@ func main() {
 		log.Fatalf("kubernetes client: %v", err)
 	}
 
-	s := &server{kube: kube, everest: newEverestClient(everestAPIURL())}
+	s := &server{kube: kube, everest: newEverestClient(core)}
 	srv := &http.Server{
 		Addr:              ":" + listenPort(),
 		Handler:           newMux(s),
@@ -112,7 +116,7 @@ func main() {
 		IdleTimeout: 120 * time.Second,
 	}
 
-	log.Printf("plugin-inspector backend listening on %s (everest API: %s)", srv.Addr, s.everest.baseURL)
+	log.Printf("plugin-inspector backend listening on %s (OpenEverest API: %s, namespace %s)", srv.Addr, core.URL, core.Namespace)
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(fmt.Errorf("server error: %w", err))
 	}
