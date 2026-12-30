@@ -109,6 +109,13 @@ if [ -z "$VIEWER" ] || [ -z "$OUTSIDER" ]; then
   exit 1
 fi
 
+echo "# Compatibility"
+stamp() {
+  kubectl get "$1" -o jsonpath='{.metadata.annotations.openeverest\.io/contract-version}'
+}
+check "the plugin is stamped for this OpenEverest" \
+  "$(stamp crd/plugins.extensions.openeverest.io)" stamp plugins.extensions.openeverest.io/plugin-inspector
+
 echo "# Access"
 check "someone with access to the instance gets in" 200 status "$VIEWER" "components?$QUERY"
 check "someone without is refused its pods" 403 status "$OUTSIDER" "components?$QUERY"
