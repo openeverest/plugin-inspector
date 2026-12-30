@@ -68,6 +68,7 @@ installed in.
 | `plugin.enabled` | Enable/disable the plugin | `true` |
 | `openeverest.url` | OpenEverest API server URL (in-cluster), `OPENEVEREST_URL` | `""`: `http://openeverest-server.<namespace>.svc:8080` |
 | `openeverest.namespace` | Namespace OpenEverest runs in, `OPENEVEREST_NAMESPACE` | `""`: the release's namespace |
+| `compatibility.acknowledge.coreVersion` | OpenEverest release to run the plugin on although it isn't [compatible](https://openeverest.io/docs/next/extend/compatibility/) | `""` |
 
 ### Finding OpenEverest
 
@@ -88,6 +89,10 @@ make dev-up   # k3d cluster + Tilt dev environment
 `make test-e2e` installs OpenEverest and the plugin on the current `kubectl`
 context and checks them with pods in various states. It adds test users and
 turns on RBAC, so only run it on a throwaway cluster.
+
+### Moving to a new OpenEverest release
+
+The chart is stamped with the OpenEverest release the plugin is built against: `openeverest.io/contract-version` in `Chart.yaml`, which the chart also writes on the `Plugin`. Update it together with `OPENEVEREST_VERSION` in `test/e2e/run.sh` and `dev/Tiltfile`; the cluster test fails when the stamp doesn't match the OpenEverest it installs. For a patch release, keep the stamp of its minor release.
 
 ## License
 
