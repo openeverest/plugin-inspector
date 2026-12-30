@@ -18,6 +18,7 @@ const pod = (name: string, containers: string[], component = 'engine'): Instance
   status: ComponentStatus.Running,
   restarts: 0,
   ready: '1/1',
+  podReady: true,
   containers: containers.map((c) => ({
     name: c,
     ready: true,
@@ -48,6 +49,17 @@ describe('diagram graph', () => {
       'db-1/mongod',
       'db-1/agent',
     ]);
+  });
+
+  it('leaves out init containers that completed but keeps the ones that did not', () => {
+    const init = { name: 'setup', init: true, restarts: 0, status: ContainerStatus.Terminated };
+    const withInit = (ready: boolean) => {
+      const db = pod('db-0', ['mongod']);
+      return { ...db, containers: [...db.containers, { ...init, ready }] };
+    };
+
+    expect(visibleIds(buildGraph([withInit(true)], []))).toEqual([engine, 'db-0', 'db-0/mongod']);
+    expect(visibleIds(buildGraph([withInit(false)], []))).toContain('db-0/setup');
   });
 
   it('switches expansion to the clicked pod and collapses it on a second click', () => {

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,6 +175,50 @@ func TestComponentsFallsBackToInstanceLabel(t *testing.T) {
 	assert.Equal(t, "engine", got[0].Component, "falls back to the operator's component label")
 }
 
+func TestComponentsIncludesInstancePodsOutsideTheComponents(t *testing.T) {
+	backup := testPod("mydb-backup", "mydb")
+	backup.Labels = map[string]string{everestInstanceLabel: "mydb"}
+
+	for name, components := range map[string][]instanceComponent{
+		"components reported":    {engineComponent},
+		"no components reported": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := newTestMux(t, components, everestPod("mydb-0", "mydb", "engine"), backup)
+
+			got := decodeComponents(t, doRequest(mux, "/api/components", instanceQuery(nil), validToken))
+			require.Len(t, got, 2)
+			assert.Equal(t, "mydb-backup", got[0].Name)
+			assert.Empty(t, got[0].Component)
+			assert.Equal(t, "mydb-0", got[1].Name)
+
+			rec := doRequest(mux, "/api/components/mydb-backup/logs", instanceQuery(nil), validToken)
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+func TestFallbackLeavesOutPodsOfOthers(t *testing.T) {
+	chart := testPod("chart-0", "mydb")
+	chart.Labels[helmChartLabel] = "postgresql-1.0.0"
+	helm := testPod("helm-0", "mydb")
+	helm.Labels[managedByLabel] = "Helm"
+	other := everestPod("other-0", "other", "engine")
+	other.Labels[instanceLabel] = "mydb"
+	mux := newTestMux(t, nil, testPod("mydb-0", "mydb"), chart, helm, other)
+
+	got := decodeComponents(t, doRequest(mux, "/api/components", instanceQuery(nil), validToken))
+	require.Len(t, got, 1)
+	assert.Equal(t, "mydb-0", got[0].Name)
+
+	for _, pod := range []string{"chart-0", "helm-0", "other-0"} {
+		for _, path := range []string{"logs", "describe"} {
+			rec := doRequest(mux, "/api/components/"+pod+"/"+path, instanceQuery(nil), validToken)
+			assert.Equal(t, http.StatusNotFound, rec.Code, "%s of %s", path, pod)
+		}
+	}
+}
+
 func TestComponentsNamesPodsAfterTheMatchingComponent(t *testing.T) {
 	// The selector, not the pod's labels, decides which component a pod is in.
 	cfg := instanceComponent{Name: "configServer", Selector: "role=cfg"}
@@ -210,6 +255,7 @@ func TestLogs(t *testing.T) {
 		{"unknown container", nil, "mydb-0", map[string]string{"container": "nope"}, http.StatusBadRequest},
 		{"tailLines too large", nil, "mydb-0", map[string]string{"tailLines": "10001"}, http.StatusBadRequest},
 		{"invalid follow", nil, "mydb-0", map[string]string{"follow": "maybe"}, http.StatusBadRequest},
+		{"invalid sinceTime", nil, "mydb-0", map[string]string{"sinceTime": "yesterday"}, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,6 +269,17 @@ func TestLogs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildPodLogOptionsResume(t *testing.T) {
+	q := url.Values{"timestamps": {"true"}, "sinceTime": {"2026-01-02T03:04:05.123456789Z"}}
+
+	opts, err := buildPodLogOptions(q, testPod("mydb-0", "mydb"))
+
+	require.NoError(t, err)
+	assert.True(t, opts.Timestamps)
+	require.NotNil(t, opts.SinceTime)
+	assert.Equal(t, "2026-01-02T03:04:05Z", opts.SinceTime.UTC().Format(time.RFC3339))
 }
 
 func TestBuildPodLogOptionsDefaults(t *testing.T) {

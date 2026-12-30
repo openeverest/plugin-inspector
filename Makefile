@@ -16,6 +16,10 @@ test: ## Run backend and frontend tests.
 	cd backend && go test ./...
 	npm test
 
+.PHONY: test-e2e
+test-e2e: ## Test the plugin on the current cluster (see test/e2e/run.sh).
+	./test/e2e/run.sh
+
 ##@ Cluster
 
 .PHONY: k3d-cluster-up

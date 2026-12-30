@@ -1,13 +1,12 @@
-import { Container, ContainerStatus } from 'types/components.types';
-import { containerHasLogs } from 'utils/component-status.utils';
+// Zoomed browsers report fractional positions, so "the end" needs some slack.
+const SCROLL_END_SLACK_PX = 24;
 
-// A container that restarted still has logs from its previous run even while waiting.
-export const hasAnyLogs = (container: Container) =>
-  containerHasLogs(container) || container.restarts > 0;
-
-// A waiting container has no current logs, so only the previous run can be shown.
-export const mustShowPrevious = (container: Container) =>
-  container.status === ContainerStatus.Waiting;
+export const isScrolledToEnd = ({
+  scrollHeight,
+  scrollTop,
+  clientHeight,
+}: Pick<Element, 'scrollHeight' | 'scrollTop' | 'clientHeight'>) =>
+  scrollHeight - scrollTop - clientHeight < SCROLL_END_SLACK_PX;
 
 export interface FilteredLogs {
   text: string;

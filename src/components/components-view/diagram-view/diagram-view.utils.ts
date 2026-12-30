@@ -3,6 +3,7 @@ import { Position } from '@xyflow/react';
 import { InstanceComponent } from 'types/components.types';
 import { InstanceService } from 'types/services.types';
 import { groupComponents } from 'utils/component-groups.utils';
+import { isCompletedInit } from 'utils/component-status.utils';
 import {
   COMPONENT_NODE_HEIGHT,
   COMPONENT_NODE_WIDTH,
@@ -164,7 +165,8 @@ export const buildGraph = (
         data: { selected: isSelected, visible: true, componentData: component },
       });
 
-      component.containers.forEach((container) => {
+      // Init containers that are done only add noise here; the table still lists them.
+      component.containers.filter((c) => !isCompletedInit(c)).forEach((container) => {
         const id = `${component.name}/${container.name}`;
         nodes.push({
           id,

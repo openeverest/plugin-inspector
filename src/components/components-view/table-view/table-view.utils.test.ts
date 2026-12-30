@@ -17,6 +17,7 @@ const component = (
   component: 'engine',
   restarts: 0,
   ready: '1/1',
+  podReady: true,
   containers: [],
   ...overrides,
 });
@@ -60,9 +61,9 @@ describe('sortComponents', () => {
 });
 
 describe('status mapping', () => {
-  it('reports a running pod as pending until all containers are ready', () => {
-    expect(componentBaseStatus({ status: ComponentStatus.Running, ready: '1/2' })).toBe('pending');
-    expect(componentBaseStatus({ status: ComponentStatus.Running, ready: '2/2' })).toBe('success');
+  it('reports a running pod as pending until its Ready condition holds', () => {
+    expect(componentBaseStatus({ status: ComponentStatus.Running, podReady: false })).toBe('pending');
+    expect(componentBaseStatus({ status: ComponentStatus.Running, podReady: true })).toBe('success');
   });
 
   it('reports a running but unready container as pending', () => {
