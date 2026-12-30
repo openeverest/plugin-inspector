@@ -16,28 +16,34 @@ instance's `status.components`, falling back to the `app.kubernetes.io/instance`
 
 ## Install with Helm
 
+Requires OpenEverest 2.0.0-rc.1 or later. Install the plugin into the namespace OpenEverest runs in: `openeverest-system` on fresh installs, `everest-system` on installs migrated from v1.
+
 ```bash
 helm upgrade plugin-inspector oci://ghcr.io/openeverest/charts/plugin-inspector \
-  -n everest-system --install
+  -n openeverest-system --install
 ```
+
+To install it in another namespace, add `--set openeverest.namespace=<namespace OpenEverest runs in>` (see [Finding OpenEverest](#finding-openeverest)).
 
 ## Uninstall
 
 ```bash
-helm uninstall plugin-inspector -n everest-system
+helm uninstall plugin-inspector -n openeverest-system
 ```
 
 ## How it works
 
 ```text
 Browser → GET /v1/clusters/{cluster}/plugins/{name}/api/components?...
-         ↓ (host validates session, forwards the user's JWT)
+         ↓ (host validates session, adds OpenEverest-Delegated-Token)
 Backend → GET instance from the OpenEverest API as the user (enforces RBAC)
          ↓
 Backend → list/get pods, logs, events, Services and EndpointSlices with its own ServiceAccount
          ↓
 Browser ← JSON / log stream
 ```
+
+The backend calls the OpenEverest API with the delegated user token core's plugin proxy sends in the `OpenEverest-Delegated-Token` header. Core narrows that token to what the Plugin declares in `spec.access.delegated.permissions`, `read instances`, within what the user may do.
 
 A user can only see pods of instances they are allowed to read, and only the
 Services whose selector matches those pods. The backend
@@ -51,7 +57,12 @@ installed in.
 | `image.repository` | Container image | `ghcr.io/openeverest/plugin-inspector` |
 | `image.tag` | Image tag | chart `appVersion` |
 | `plugin.enabled` | Enable/disable the plugin | `true` |
-| `everestAPIURL` | OpenEverest API URL | discovered in-cluster when empty |
+| `openeverest.url` | OpenEverest API server URL (in-cluster), `OPENEVEREST_URL` | `""`: `http://openeverest-server.<namespace>.svc:8080` |
+| `openeverest.namespace` | Namespace OpenEverest runs in, `OPENEVEREST_NAMESPACE` | `""`: the release's namespace |
+
+### Finding OpenEverest
+
+The backend finds OpenEverest the way the [OpenEverest extension contract](https://github.com/openeverest/openeverest/blob/main/api/contract/ENVIRONMENT.md#extensions-finding-core) says every extension does: the namespace from `OPENEVEREST_NAMESPACE`, else its own (`POD_NAMESPACE`, which the chart sets from the downward API), and the API server from `OPENEVEREST_URL`, else `http://openeverest-server.<that namespace>.svc:8080`, OpenEverest's default Service. Plugin Hub sets both values when it installs the plugin. Installed by hand beside OpenEverest, the plugin needs neither; elsewhere, set `openeverest.namespace`, and `openeverest.url` too when OpenEverest's Service has another name or port, or serves TLS. The backend exits at startup when it knows no namespace, and logs where it looked when it cannot reach the API. It never reads the variables Kubernetes injects for other Services: the chart turns them off (`enableServiceLinks: false`). The chart accepts other keys under `openeverest:`, which installers may add later.
 
 ## Development
 
@@ -62,6 +73,8 @@ npm install
 make test     # backend and frontend tests
 make dev-up   # k3d cluster + Tilt dev environment
 ```
+
+`dev/Tiltfile` installs OpenEverest into `OPENEVEREST_NAMESPACE` and the plugin into `PLUGIN_NAMESPACE` (both `openeverest-system` by default); `OPENEVEREST_URL` overrides the API server URL the backend calls.
 
 ## License
 

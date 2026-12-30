@@ -3,9 +3,10 @@
 # Installs the released OpenEverest v2 core, then builds this plugin's frontend
 # bundle + backend image and deploys the plugin chart with rebuild on change.
 #
-# The frontend relies on the host React import map and --everest-* design tokens. If
-# the released core predates them, set INSTALL_OPENEVEREST=false and run the
-# core from source in a separate Tilt instance.
+# The frontend relies on the host React import map and --openeverest-* design
+# tokens (OpenEverest 2.0.0-rc.1 or later). If the released core predates them,
+# set INSTALL_OPENEVEREST=false and run the core from source in a separate Tilt
+# instance.
 #
 # Usage:
 #   make dev-up            # create the k3d cluster and run `tilt up`
@@ -36,11 +37,16 @@ openeverest_version = os.getenv('OPENEVEREST_VERSION', '')
 openeverest_helm_repo = os.getenv(
     'OPENEVEREST_HELM_REPO', 'https://openeverest.github.io/helm-charts/')
 
-everest_namespace = os.getenv('EVEREST_NAMESPACE', 'everest-system')
-plugin_namespace = os.getenv('PLUGIN_NAMESPACE', 'everest-system')
+# Namespaces OpenEverest and the plugin are installed into. Fresh installs use
+# openeverest-system; installs migrated from v1 run in everest-system.
+openeverest_namespace = os.getenv('OPENEVEREST_NAMESPACE', 'openeverest-system')
+plugin_namespace = os.getenv('PLUGIN_NAMESPACE', 'openeverest-system')
 
 plugin_build_cmd = os.getenv('PLUGIN_BUILD_CMD', 'npm run build')
-everest_api_url = os.getenv('EVEREST_API_URL', '')
+# Optional override for the OpenEverest API URL the backend calls (chart value
+# openeverest.url). Empty uses the chart default,
+# http://openeverest-server.<OPENEVEREST_NAMESPACE>.svc:8080.
+openeverest_url = os.getenv('OPENEVEREST_URL', '')
 ui_admin_password = os.getenv('UI_ADMIN_PASSWORD', 'admin')
 
 # ===========================
@@ -88,9 +94,9 @@ if install_openeverest:
         'openeverest',
         'openeverest-repo/openeverest',
         release_name='everest',
-        namespace=everest_namespace,
+        namespace=openeverest_namespace,
         flags=core_flags,
-        port_forwards=[port_forward(8080, 8080, 'Everest UI/API')],
+        port_forwards=[port_forward(8080, 8080, 'OpenEverest UI/API')],
         resource_deps=['openeverest-repo'],
         labels=['openeverest'],
     )
@@ -133,8 +139,12 @@ plugin_flags = [
     '--create-namespace',
     '--set', 'image.pullPolicy=IfNotPresent',
 ]
-if everest_api_url:
-    plugin_flags = plugin_flags + ['--set', 'everestAPIURL={0}'.format(everest_api_url)]
+if openeverest_url:
+    plugin_flags = plugin_flags + ['--set', 'openeverest.url={0}'.format(openeverest_url)]
+# The chart assumes OpenEverest runs in the plugin's namespace; tell it
+# otherwise.
+if openeverest_namespace != plugin_namespace:
+    plugin_flags = plugin_flags + ['--set', 'openeverest.namespace={0}'.format(openeverest_namespace)]
 
 plugin_resource_deps = ['plugin-inspector-frontend']
 if install_openeverest:

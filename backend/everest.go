@@ -5,27 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
-	"os"
-	"strings"
 	"time"
 )
 
 const everestRequestTimeout = 10 * time.Second
-
-func everestAPIURL() string {
-	if v := os.Getenv("EVEREST_API_URL"); v != "" {
-		return strings.TrimRight(v, "/")
-	}
-	// Injected by Kubernetes when the plugin runs in the same namespace as the "everest" Service.
-	host := os.Getenv("EVEREST_SERVICE_HOST")
-	port := os.Getenv("EVEREST_SERVICE_PORT")
-	if host != "" && port != "" {
-		return fmt.Sprintf("http://%s:%s", host, port)
-	}
-	return "http://everest.everest-system.svc.cluster.local:8080"
-}
 
 // statusError carries an HTTP status to return to the caller.
 type statusError struct {
@@ -50,15 +36,19 @@ type instanceComponent struct {
 
 type everestClient struct {
 	baseURL string
-	http    *http.Client
+	// hint says where the client looked for the API server and what to set,
+	// for errors reaching it.
+	hint string
+	http *http.Client
 }
 
-func newEverestClient(baseURL string) *everestClient {
-	return &everestClient{baseURL: baseURL, http: &http.Client{Timeout: everestRequestTimeout}}
+func newEverestClient(core coreLocation) *everestClient {
+	return &everestClient{baseURL: core.URL, hint: core.urlHint(), http: &http.Client{Timeout: everestRequestTimeout}}
 }
 
 // getInstance fetches the Instance as the calling user, which doubles as the
-// authorization check: the Everest API enforces the user's own RBAC.
+// authorization check: the OpenEverest API enforces the user's own RBAC,
+// narrowed to the Plugin's delegated permissions.
 func (c *everestClient) getInstance(ctx context.Context, token string, ref instanceRef) (*instance, error) {
 	apiURL := fmt.Sprintf("%s/v1/clusters/%s/namespaces/%s/instances/%s",
 		c.baseURL,
@@ -74,7 +64,8 @@ func (c *everestClient) getInstance(ctx context.Context, token string, ref insta
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, &statusError{status: http.StatusBadGateway, message: "everest API unreachable"}
+		log.Printf("OpenEverest API unreachable: %v; %s", err, c.hint)
+		return nil, &statusError{status: http.StatusBadGateway, message: "OpenEverest API unreachable"}
 	}
 	defer resp.Body.Close()
 
@@ -84,7 +75,7 @@ func (c *everestClient) getInstance(ctx context.Context, token string, ref insta
 		return nil, &statusError{status: resp.StatusCode, message: http.StatusText(resp.StatusCode)}
 	default:
 		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil, &statusError{status: http.StatusBadGateway, message: fmt.Sprintf("everest API returned %d", resp.StatusCode)}
+		return nil, &statusError{status: http.StatusBadGateway, message: fmt.Sprintf("OpenEverest API returned %d", resp.StatusCode)}
 	}
 
 	var in instance

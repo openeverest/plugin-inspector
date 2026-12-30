@@ -77,7 +77,7 @@ func fakeEverest(t *testing.T, components []instanceComponent) *httptest.Server 
 func newTestMux(t *testing.T, components []instanceComponent, objects ...runtime.Object) *http.ServeMux {
 	t.Helper()
 	kube := fake.NewClientset(objects...)
-	return newMux(&server{kube: kube, everest: newEverestClient(fakeEverest(t, components).URL)})
+	return newMux(&server{kube: kube, everest: newEverestClient(coreLocation{URL: fakeEverest(t, components).URL, URLFrom: openeverestURLEnv})})
 }
 
 func doRequest(mux *http.ServeMux, path string, query url.Values, token string) *httptest.ResponseRecorder {
